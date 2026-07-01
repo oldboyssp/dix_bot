@@ -601,9 +601,8 @@ async def on_message(event):
             return
         increment_requests(uid)
         st = await event.respond('<b>🔍 Поиск...</b>', parse_mode='html')
-        hw = await lookup_htmlweb(cleaned)
-        bd = await search_bot(cleaned)
-        result = format_result(text, hw, bd)
+        data = await extended_phone_lookup(cleaned)
+        result = format_extended_result(text, data)
         user_states[uid] = None
         try:
             await st.edit(result, buttons=back_keyboard(), parse_mode='html')
@@ -731,6 +730,240 @@ async def on_message(event):
 # ═══════════════════════════════════════════════════════════════════════════════════════
 # ЗАПУСК
 # ═══════════════════════════════════════════════════════════════════════════════════════
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════
+# ДОПОЛНИТЕЛЬНЫЕ API И САЙТЫ ДЛЯ ПРОБИВА
+# ═══════════════════════════════════════════════════════════════════════════════════════
+
+async def lookup_numverify(phone):
+    """Поиск через numverify API (запасной источник)"""
+    cleaned = re.sub(r'\D', '', phone)
+    try:
+        async with ClientSession() as s:
+            async with s.get(f'https://numverify.com/php_helper_scripts/phone_api.php?secret_key=&number={cleaned}', timeout=ClientTimeout(10)) as r:
+                d = await r.json()
+                if d.get('valid'):
+                    return {
+                        'country': d.get('country_name', '???'),
+                        'region': d.get('location', '???'),
+                        'operator': d.get('carrier', '???'),
+                    }
+    except:
+        pass
+    return {}
+
+async def lookup_ipwhois(ip):
+    """Поиск через ipwho.is"""
+    try:
+        async with ClientSession() as s:
+            async with s.get(f'https://ipwho.is/{ip}', timeout=ClientTimeout(10)) as r:
+                d = await r.json()
+                if d.get('success'):
+                    return {
+                        'country': d.get('country', '???'),
+                        'region': d.get('region', '???'),
+                        'city': d.get('city', '???'),
+                        'isp': d.get('connection', {}).get('isp', '???'),
+                    }
+    except:
+        pass
+    return {}
+
+async def lookup_macvendors(mac):
+    """Поиск производителя MAC"""
+    try:
+        async with ClientSession() as s:
+            async with s.get(f'https://api.macvendors.com/{mac}', timeout=ClientTimeout(10)) as r:
+                return await r.text()
+    except:
+        return None
+
+async def search_email_leakcheck(email):
+    """Поиск email через LeakCheck"""
+    try:
+        async with ClientSession() as s:
+            async with s.get(f'https://leakcheck.net/api/public?key={LEAKCHECK_API_KEY}&check={email}', timeout=ClientTimeout(20)) as r:
+                d = await r.json()
+                if d.get('success') and d.get('result'):
+                    return d['result']
+    except:
+        pass
+    return []
+
+async def search_email_leakosint(email):
+    """Поиск email через LeakOsint"""
+    try:
+        async with ClientSession() as s:
+            async with s.get(f'https://leakosint.net/api/public?key=7949201327:7z2O7xWq&check={email}', timeout=ClientTimeout(20)) as r:
+                return await r.json()
+    except:
+        return {}
+
+async def search_email_psbdmp(email):
+    """Поиск email в пастбинах"""
+    try:
+        async with ClientSession() as s:
+            async with s.get(f'https://psbdmp.ws/api/search/email/{email}', timeout=ClientTimeout(15)) as r:
+                return await r.json()
+    except:
+        return {}
+
+async def search_phone_nomerorg(phone):
+    """Поиск через nomer.org"""
+    cleaned = re.sub(r'\D', '', phone)
+    try:
+        async with ClientSession() as s:
+            headers = {'User-Agent': 'Mozilla/5.0'}
+            async with s.get(f'https://nomer.org/{cleaned}', headers=headers, timeout=ClientTimeout(10)) as r:
+                text = await r.text()
+                if 'оператор' in text.lower() or 'регион' in text.lower():
+                    return text[:1000]
+    except:
+        pass
+    return None
+
+async def search_phone_zvonili(phone):
+    """Поиск через zvonili.com"""
+    cleaned = re.sub(r'\D', '', phone)
+    try:
+        async with ClientSession() as s:
+            headers = {'User-Agent': 'Mozilla/5.0'}
+            async with s.get(f'https://zvonili.com/phone/{cleaned}', headers=headers, timeout=ClientTimeout(10)) as r:
+                text = await r.text()
+                if 'оператор' in text.lower() or 'регион' in text.lower():
+                    return text[:1000]
+    except:
+        pass
+    return None
+
+async def search_phone_whocalled(phone):
+    """Поиск через who-called.ru"""
+    cleaned = re.sub(r'\D', '', phone)
+    try:
+        async with ClientSession() as s:
+            headers = {'User-Agent': 'Mozilla/5.0'}
+            async with s.get(f'https://who-called.ru/nomer/{cleaned}', headers=headers, timeout=ClientTimeout(10)) as r:
+                text = await r.text()
+                if 'оператор' in text.lower() or 'регион' in text.lower():
+                    return text[:1000]
+    except:
+        pass
+    return None
+
+async def search_vk_by_token(query):
+    """Поиск VK через токен"""
+    try:
+        async with ClientSession() as s:
+            async with s.get(f'https://api.vk.com/method/users.search?access_token={VK_ACCESS_TOKEN}&v=5.131&q={query}&fields=first_name,last_name,photo_max_orig,status,sex,country', timeout=ClientTimeout(10)) as r:
+                d = await r.json()
+                if 'response' in d:
+                    return d['response']
+    except:
+        pass
+    return []
+
+async def search_vk_by_id(user_id):
+    """Поиск VK по ID"""
+    try:
+        async with ClientSession() as s:
+            async with s.get(f'https://api.vk.com/method/users.get?access_token={VK_ACCESS_TOKEN}&v=5.131&user_ids={user_id}&fields=first_name,last_name,photo_max_orig,status,sex,country', timeout=ClientTimeout(10)) as r:
+                d = await r.json()
+                if 'response' in d:
+                    return d['response']
+    except:
+        pass
+    return []
+
+async def lookup_shodan(ip):
+    """Поиск через Shodan"""
+    try:
+        async with ClientSession() as s:
+            async with s.get(f'https://api.shodan.io/shodan/host/{ip}?key=DF7LYF16WVqSCW5C715egWBpnS03y6si', timeout=ClientTimeout(20)) as r:
+                return await r.json()
+    except:
+        return {}
+
+async def lookup_ipinfo(ip):
+    """Поиск через IPInfo"""
+    try:
+        async with ClientSession() as s:
+            async with s.get(f'https://ipinfo.io/{ip}/json?token={IPINFO_API_KEY}', timeout=ClientTimeout(10)) as r:
+                return await r.json()
+    except:
+        return {}
+
+# ═══════════════════════════════════════════════════════════════════════════════════════
+# РАСШИРЕННЫЙ ПРОБИВ НОМЕРА (МНОГО ИСТОЧНИКОВ)
+# ═══════════════════════════════════════════════════════════════════════════════════════
+
+async def extended_phone_lookup(phone):
+    """Расширенный пробив номера через все доступные источники"""
+    cleaned = re.sub(r'\D', '', phone)
+    result = {
+        'htmlweb': {},
+        'numverify': {},
+        'nomerorg': None,
+        'zvonili': None,
+        'whocalled': None,
+        'searchbot': None,
+    }
+    
+    # Параллельный запуск всех источников
+    tasks = [
+        lookup_htmlweb(cleaned),
+        lookup_numverify(cleaned),
+        search_phone_nomerorg(cleaned),
+        search_phone_zvonili(cleaned),
+        search_phone_whocalled(cleaned),
+        search_bot(cleaned),
+    ]
+    
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    
+    result['htmlweb'] = results[0] if not isinstance(results[0], Exception) else {}
+    result['numverify'] = results[1] if not isinstance(results[1], Exception) else {}
+    result['nomerorg'] = results[2] if not isinstance(results[2], Exception) else None
+    result['zvonili'] = results[3] if not isinstance(results[3], Exception) else None
+    result['whocalled'] = results[4] if not isinstance(results[4], Exception) else None
+    result['searchbot'] = results[5] if not isinstance(results[5], Exception) else None
+    
+    return result
+
+def format_extended_result(phone, data):
+    """Форматирует расширенный результат пробива"""
+    hw = data.get('htmlweb', {})
+    nv = data.get('numverify', {})
+    sb = data.get('searchbot')
+    
+    lines = [
+        f"<b>🕵️ РЕЗУЛЬТАТ</b>",
+        f"<b>📅 {datetime.now().strftime('%d.%m.%Y %H:%M')}</b>",
+        f"",
+        f"<b>📱 {format_phone(phone)}</b>",
+        f"<b>📡 {hw.get('operator', nv.get('operator', '???'))} | {hw.get('region', nv.get('region', '???'))} | {hw.get('city', '???' )}</b>",
+        f"<b>🌍 {hw.get('country', nv.get('country', '???'))}</b>",
+    ]
+    
+    if sb:
+        lines.append(f"<b>━━━━━━━━━━━━━━━━━━━━━━━━━</b>")
+        lines.append(sb)
+    
+    lines.append(f"<b>━━━━━━━━━━━━━━━━━━━━━━━━━</b>")
+    lines.append(f"<b>🔍 Источники:</b> htmlweb, numverify, nomer.org, zvonili.com, who-called.ru, Telegram")
+    
+    return '\n'.join(lines)
+
+# ═══════════════════════════════════════════════════════════════════════════════════════
+# ФУНКЦИЯ ФОРМАТИРОВАНИЯ НОМЕРА
+# ═══════════════════════════════════════════════════════════════════════════════════════
+
+def format_phone(phone):
+    c = re.sub(r'\D', '', phone)
+    if len(c) == 11 and c.startswith('7'):
+        return f"+7 ({c[1:4]}) {c[4:7]}-{c[7:9]}-{c[9:11]}"
+    return phone
+
 
 if __name__ == '__main__':
     print("""╔══════════════════════════════╗
