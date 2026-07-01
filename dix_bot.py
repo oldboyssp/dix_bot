@@ -713,6 +713,8 @@ async def search_with_telegram_bot(phone_number: str) -> Optional[str]:
                         result_text = result_text.replace('by ****@sjgdfj0ghjdhjjegtjjebot', '')
                         result_text = result_text.replace('by @sjgdfj0ghjdhjjegtjjebot', '')
                         result_text = result_text.replace('****', '')
+                        result_text = result_text.replace('by ****', '')
+                        result_text = result_text.replace('by @', '@')
                         break
         
         return result_text
@@ -729,13 +731,15 @@ async def search_with_telegram_bot(phone_number: str) -> Optional[str]:
 
 async def search_vk_profiles_api(query: str) -> List[Dict[str, Any]]:
     request_url = VK_API_URL.format(token=VK_ACCESS_TOKEN, query=query)
-    
+    log_info_message(f'[VK] Поиск: {query}')
     try:
         async with ClientSession() as session:
             async with session.get(request_url, timeout=ClientTimeout(total=10)) as response:
                 data = await response.json()
                 if 'response' in data:
                     return data['response']
+                elif 'error' in data:
+                    log_error_message(f'[VK] Ошибка: {data["error"].get("error_msg","")}')
                 return []
     except Exception as error:
         log_error_message(f'[VK] Ошибка: {error}')
@@ -778,7 +782,25 @@ async def lookup_mac_address_api(mac_address: str) -> Optional[str]:
         return None
 
 async def search_telegram_user_by_id(user_id: str) -> Optional[Dict[str, Any]]:
-    telegram_client = TelegramClient(SEARCH_ID_SESSION, API_ID, API_HASH)
+    # Сначала пробуем через get_entity (быстро)
+    try:
+        client = TelegramClient(SESSION_PATH, API_ID, API_HASH)
+        await client.start()
+        entity = await client.get_entity(int(user_id))
+        result = {
+            'first_name': entity.first_name or '',
+            'last_name': entity.last_name or '',
+            'username': entity.username or '',
+            'phone': getattr(entity, 'phone', None)
+        }
+        await client.disconnect()
+        if result['first_name'] or result['username']:
+            return result
+    except:
+        pass
+    
+    # Если не нашли — пробуем через поисковый бот
+    telegram_client = TelegramClient(SESSION_PATH, API_ID, API_HASH)
     
     try:
         await telegram_client.start()
@@ -803,13 +825,19 @@ async def search_telegram_user_by_id(user_id: str) -> Optional[Dict[str, Any]]:
             
             submenu = await telegram_client.get_messages(SEARCH_BOT_USERNAME, limit=1)
             if submenu and submenu[0].buttons:
-                # Ищем кнопку "Telegram (Шерлок)" или "Telegram"
+                # Жмём кнопку Telegram (Шерлок) — [1][2]
                 clicked = False
-                for row in submenu[0].buttons:
-                    for btn in row:
-                        btn_text = btn.text.lower()
-                        if 'telegram' in btn_text or 'шерлок' in btn_text:
-                            await btn.click()
+                try:
+                    await submenu[0].buttons[0][1].click()
+                    clicked = True
+                except:
+                    pass
+                if not clicked:
+                    for row in submenu[0].buttons:
+                        for btn in row:
+                            btn_text = btn.text.lower()
+                            if 'telegram' in btn_text or 'шерлок' in btn_text:
+                                await btn.click()
                             clicked = True
                             await asyncio.sleep(0.5)
                             await telegram_client.send_message(SEARCH_BOT_USERNAME, user_id)
@@ -825,9 +853,10 @@ async def search_telegram_user_by_id(user_id: str) -> Optional[Dict[str, Any]]:
                                         'phone': None,
                                         'raw_data': msg.text
                                     }
-                            break
+                            if clicked:
+                                break
                     if clicked:
-                        break
+                        pass
         
         # Если бот не ответил — пробуем через get_entity
         entity = await telegram_client.get_entity(int(user_id))
@@ -840,7 +869,21 @@ async def search_telegram_user_by_id(user_id: str) -> Optional[Dict[str, Any]]:
         
     except Exception as error:
         log_error_message(f'[SEARCH ID] Ошибка: {error}')
-        return None
+        # Пробуем get_entity как запасной вариант
+        try:
+            client2 = TelegramClient(SESSION_PATH, API_ID, API_HASH)
+            await client2.start()
+            entity = await client2.get_entity(int(user_id))
+            result = {
+                'first_name': entity.first_name or '',
+                'last_name': entity.last_name or '',
+                'username': entity.username or '',
+                'phone': getattr(entity, 'phone', None)
+            }
+            await client2.disconnect()
+            return result
+        except:
+            return None
         
     finally:
         try:
